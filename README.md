@@ -2,7 +2,7 @@
 
 [简体中文](README_CN.md) | English
 
-A minimal, native **SwiftUI macOS client for EasyTier 2.7.0**, with a Tailscale-inspired layout and native macOS controls.
+A minimal, native **SwiftUI macOS client for EasyTier 2.7.0**, with a clean layout and native macOS controls.
 
 This repository is an **unofficial fork of [EasyTier](https://github.com/EasyTier/EasyTier)**, focused on the macOS desktop experience. It adds a SwiftUI app and a small privileged Rust helper that reuses EasyTier's existing instance manager. The networking implementation remains based on upstream EasyTier; this app does not embed the original web GUI.
 

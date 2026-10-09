@@ -2,7 +2,7 @@
 
 简体中文 | [English](README.md)
 
-基于 **EasyTier 2.7.0 的原生 SwiftUI macOS 客户端**。采用 Tailscale 风格的简洁布局，优先使用 macOS 原生组件。
+基于 **EasyTier 2.7.0 的原生 SwiftUI macOS 客户端**。布局简洁，优先使用 macOS 原生组件。
 
 本仓库是 [EasyTier](https://github.com/EasyTier/EasyTier) 的**非官方 fork**，主要用于开发和发布原生 macOS 客户端。新增 SwiftUI 界面和一个复用原有实例管理器的 Rust 特权辅助服务。组网实现继续基于上游 EasyTier，界面不嵌入原版 Web GUI。
 
