@@ -1,336 +1,74 @@
-# EasyTier
+# EasyTier Native for macOS
 
-[![Github release](https://img.shields.io/github/v/tag/EasyTier/EasyTier)](https://github.com/EasyTier/EasyTier/releases)
-[![GitHub](https://img.shields.io/github/license/EasyTier/EasyTier)](https://github.com/EasyTier/EasyTier/blob/main/LICENSE)
-[![GitHub last commit](https://img.shields.io/github/last-commit/EasyTier/EasyTier)](https://github.com/EasyTier/EasyTier/commits/main)
-[![GitHub issues](https://img.shields.io/github/issues/EasyTier/EasyTier)](https://github.com/EasyTier/EasyTier/issues)
-[![GitHub Core Actions](https://github.com/EasyTier/EasyTier/actions/workflows/core.yml/badge.svg)](https://github.com/EasyTier/EasyTier/actions/workflows/core.yml)
-[![GitHub GUI Actions](https://github.com/EasyTier/EasyTier/actions/workflows/gui.yml/badge.svg)](https://github.com/EasyTier/EasyTier/actions/workflows/gui.yml)
-[![GitHub Test Actions](https://github.com/EasyTier/EasyTier/actions/workflows/test.yml/badge.svg)](https://github.com/EasyTier/EasyTier/actions/workflows/test.yml)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/EasyTier/EasyTier)
+简体中文 | [English](README.md)
 
-[简体中文](/README_CN.md) | [English](/README.md)
+基于 **EasyTier 2.7.0 的原生 SwiftUI macOS 客户端**。采用 Tailscale 风格的简洁布局，优先使用 macOS 原生组件。
 
-> ✨ 一个由 Rust 和 Tokio 驱动的简单、安全、去中心化的异地组网方案
+本仓库是 [EasyTier](https://github.com/EasyTier/EasyTier) 的**非官方 fork**，主要用于开发和发布原生 macOS 客户端。新增 SwiftUI 界面和一个复用原有实例管理器的 Rust 特权辅助服务。组网实现继续基于上游 EasyTier，界面不嵌入原版 Web GUI。
 
-<p align="center">
-<img src="assets/config-page.png" width="300" alt="配置页面">
-<img src="assets/running-page.png" width="300" alt="运行页面">
+**[下载 macOS 版本](https://github.com/Xu-pixel/EasyTier/releases/latest)** · [客户端详细说明](easytier-macos/README.md) · [上游文档](https://easytier.cn/)
+
+## 界面
+
+### 网络与设备
+
+![原生三栏主窗口：网络、设备、连接延迟](easytier-macos/docs/screenshots/main-window.png)
+
+### 迷你窗口与菜单栏
+
+<p>
+  <img src="easytier-macos/docs/screenshots/compact-window.png" width="380" alt="迷你连接窗口">
+  <img src="easytier-macos/docs/screenshots/menu-bar.png" width="260" alt="单色菜单栏图标与原生菜单">
 </p>
 
-📚 **[完整文档](https://easytier.cn)** | 🖥️ **[Web 控制台](https://easytier.cn/web)** | 📝 **[下载发布版本](https://github.com/EasyTier/EasyTier/releases)** | 🧩 **[第三方工具](https://easytier.cn/guide/installation_gui.html#%E7%AC%AC%E4%B8%89%E6%96%B9%E5%9B%BE%E5%BD%A2%E7%95%8C%E9%9D%A2)** | ❤️ **[赞助](#赞助)**
+截图来自实际使用，所提供图片中的网络名称已做遮挡。
 
-## 特性
+## 本仓库新增的功能
 
-### 核心特性
+- 原生网络列表、设备搜索、详情和设置，跟随系统浅色与深色外观。
+- 主窗口、迷你窗口、菜单栏操作；应用运行期间保留 Dock 图标。
+- 设备延迟、次要 IP 信息和缺失信息占位；实心绿点表示直连，空心绿点表示中继。
+- 透明背景的单色菜单栏标志，未连接时变浅。
+- 调用上游实例管理器控制真实连接；退出时等待网络实例和 TUN 释放，关闭窗口后仍可在菜单栏操作。
+- 每个用户一个 launchd 特权后台；安装或更新后台时需要管理员授权，正常启停无需反复输入密码。
 
-- 🔒 **去中心化**：节点平等且独立，无需中心化服务
-- 🚀 **易于使用**：支持通过网页、客户端和命令行多种操作方式
-- 🌍 **跨平台**：支持 Win/MacOS/Linux/FreeBSD/Android 和 X86/ARM/MIPS 架构
-- 🔐 **安全**：AES-GCM 或 WireGuard 加密，防止中间人攻击
+## 安装
 
-### 高级功能
+当前发布包支持 **Apple Silicon（arm64）、macOS 14 及以上版本**，在 macOS 15.7.9 本机构建与验证。暂不提供 Intel 或通用架构安装包。
 
-- 🔌 **高效 NAT 穿透**：支持 UDP 和 IPv6 穿透，可在 NAT4-NAT4 网络中工作
-- 🌐 **子网代理**：节点可以共享子网供其他节点访问
-- 🔄 **智能路由**：延迟优先和自动路由选择，提供最佳网络体验
-- ⚡ **高性能**：整个链路零拷贝，支持 TCP/UDP/WSS/WG 协议
+1. 从本仓库 Releases 下载 `EasyTier-macOS-arm64.zip`。
+2. 解压，将 `EasyTier.app` 放入「应用程序」。
+3. 打开应用，添加网络，填写并保存名称、密钥和初始节点；名称与密钥需和其他 EasyTier 节点一致。
+4. 开启网络，按 macOS 提示授权安装特权辅助服务。
 
-### 网络优化
+包内包含核心、CLI 和辅助服务，运行时不需要另装 Rust、Homebrew 或 EasyTier。本社区构建使用临时签名，**未进行 Developer ID 签名及公证**，macOS 可能限制打开。
 
-- 📊 **UDP 丢包抗性**：KCP/QUIC 代理在高丢包环境下优化延迟和带宽
-- 🔧 **Web 管理**：通过 Web 界面轻松配置和监控
-- 🛠️ **零配置**：静态链接的可执行文件，简单部署
+网络密钥保存在 `~/Library/Application Support/EasyTierMac/` 下的本地 TOML 文件中，权限为 `0600`，不访问钥匙串。后台路径与存储细节见[客户端说明](easytier-macos/README.md)。
 
-## 快速开始
+## 连接行为
 
-### 📥 安装
+默认限制自动路由为组网网段，禁用出口节点使用和数据中继，关闭魔法 DNS，启用物理网卡绑定。已对本机一种 Clash 配置做过共存检查；其他路由与 DNS 配置仍可能影响连接。同一网络切换客户端前，请先停止旧客户端。
 
-选择最适合您需求的安装方式：
+关闭窗口后应用和连接继续运行。**选择「退出 EasyTier」或按 ⌘Q，会先断开组网再退出。** launchd 后台随后保持空闲，不保留活动网络实例。
 
-Linux（推荐）：
-```bash
-curl -fsSL "https://github.com/EasyTier/EasyTier/blob/main/script/install.sh?raw=true" | sudo bash -s install
+## 源码与上游维护
+
+`macos-native-gui/v2.7.0` 分支基于上游正式标签 **`v2.7.0`**，提交为 `8b7f1f0196edb5b580829ed5f135050fb5853478`。
+
+原生客户端位于 [`easytier-macos/`](easytier-macos/)。Rust 项目的改动包括：新增 [`easytier-native-service`](easytier/src/bin/easytier-native-service.rs) 二进制与 Cargo 构建目标，以及两个读取实际 TUN 接口名称的小接口。辅助服务调用已有 `NativeInstanceManager` 完成启停。
+
+升级上游时，需要核对 Rust 管理接口、CLI JSON 和配置字段，成套重新构建与验证 App、CLI 和后台。开启网络时会按 SHA-256 比较包内与已安装后台；有差异时，需要先停止活动网络，再授权安装更新。不支持任意替换上游二进制。
+
+从源码构建需要仓库指定的 Rust 工具链、`protoc`、Swift 6 和 macOS SDK：
+
+```sh
+cd easytier-macos
+./scripts/build-app.sh
+EASYTIER_TEST_BIN_DIR="$PWD/../target/release" swift test
 ```
 
-Homebrew（MacOS/Linux）：
-```bash
-brew tap brewforge/chinese
-brew install --cask easytier-gui
-```
+脚本会编译三个 Rust 二进制，并在 `easytier-macos/dist/` 生成应用与 ZIP。包内 `Contents/Resources/` 包含 `CoreVersion.txt` 和 `SourceRevision.txt`，用于追溯构建来源。自动集成测试使用本机无 TUN 节点；升级上游后，还需手动验证系统路由和跨设备通信。
 
-Windows（推荐，请以管理员权限运行）：
-```powershell
-irm "https://github.com/EasyTier/EasyTier/blob/main/script/install.ps1?raw=true" | iex
-```
+## 致谢与许可
 
-通过 cargo 安装（最新开发版本）：
-```bash
-cargo install --git https://github.com/EasyTier/EasyTier.git easytier
-```
-
-[下载预编译文件](https://github.com/EasyTier/EasyTier/releases)（推荐，支持所有平台）
-
-[通过 Docker 安装](https://easytier.cn/guide/installation.html#%E5%AE%89%E8%A3%85%E6%96%B9%E5%BC%8F)
-
-[安装 OpenWrt ipk 软件包](https://github.com/EasyTier/luci-app-easytier)
-
-附加步骤：
-
-[一键注册系统服务](https://easytier.cn/guide/network/oneclick-install-as-service.html)（系统启动时自动后台运行）
-
-### 🚀 基本用法
-
-#### 使用共享节点快速组网
-
-EasyTier 支持使用共享节点快速组网。当您没有公网 IP 时，可以使用公共共享节点。节点会自动尝试 NAT 穿透并建立 P2P 连接。当 P2P 失败时，数据将通过共享节点中继。
-
-使用共享节点时，每个进入网络的节点需要提供相同的 `--network-name` 和 `--network-secret` 参数作为网络的唯一标识符。
-
-以两个节点为例（请使用更复杂的网络名称以避免冲突）：
-
-1. 在节点 A 上运行：
-
-```bash
-# 以管理员权限运行
-sudo easytier-core -d --network-name abc --network-secret abc -p tcp://<共享节点IP>:11010
-```
-
-2. 在节点 B 上运行：
-
-```bash
-# 以管理员权限运行
-sudo easytier-core -d --network-name abc --network-secret abc -p tcp://<共享节点IP>:11010
-```
-
-执行成功后，可以使用 `easytier-cli` 检查网络状态：
-
-```text
-| ipv4         | hostname       | cost  | lat_ms | loss_rate | rx_bytes | tx_bytes | tunnel_proto | nat_type | id         | version         |
-| ------------ | -------------- | ----- | ------ | --------- | -------- | -------- | ------------ | -------- | ---------- | --------------- |
-| 10.126.126.1 | abc-1          | Local | *      | *         | *        | *        | udp          | FullCone | 439804259  | 2.6.2-70e69a38~ |
-| 10.126.126.2 | abc-2          | p2p   | 3.452  | 0         | 17.33 kB | 20.42 kB | udp          | FullCone | 390879727  | 2.6.2-70e69a38~ |
-|              | PublicServer_a | p2p   | 27.796 | 0.000     | 50.01 kB | 67.46 kB | tcp          | Unknown  | 3771642457 | 2.6.2-70e69a38~ |
-```
-
-您可以测试节点之间的连通性：
-
-```bash
-# 测试连通性
-ping 10.126.126.1
-ping 10.126.126.2
-```
-
-注意：如果无法 ping 通，可能是防火墙阻止了入站流量。请关闭防火墙或添加允许规则。
-
-为了提高可用性，您可以同时连接多个共享节点：
-
-```bash
-# 连接多个共享节点
-sudo easytier-core -d --network-name abc --network-secret abc -p tcp://<公共节点IP>:11010 -p udp://<公共节点IP>:11010
-```
-
-#### 去中心化组网
-
-EasyTier 本质上是去中心化的，没有服务器和客户端的区分。只要一个设备能与虚拟网络中的任何节点通信，它就可以加入虚拟网络。以下是如何设置去中心化网络：
-
-1. 启动第一个节点（节点 A）：
-
-```bash
-# 启动第一个节点
-sudo easytier-core -i 10.144.144.1
-```
-
-启动后，该节点将默认监听以下端口：
-- TCP：11010
-- UDP：11010
-- WebSocket：11011
-- WebSocket SSL：11012
-- WireGuard：11013
-
-2. 连接第二个节点（节点 B）：
-
-```bash
-# 使用第一个节点的公网 IP 连接
-sudo easytier-core -i 10.144.144.2 -p udp://第一个节点的公网IP:11010
-```
-
-3. 验证连接：
-
-```bash
-# 测试连通性
-ping 10.144.144.2
-
-# 查看已连接的对等节点
-easytier-cli peer
-
-# 查看路由信息
-easytier-cli route
-
-# 查看本地节点信息
-easytier-cli node
-```
-
-更多节点要加入网络，可以使用 `-p` 参数连接到网络中的任何现有节点：
-
-```bash
-# 使用任何现有节点的公网 IP 连接
-sudo easytier-core -i 10.144.144.3 -p udp://任何现有节点的公网IP:11010
-```
-
-### 🔍 高级功能
-
-#### 子网代理
-
-假设网络拓扑如下，节点 B 想要与其他节点共享其可访问的子网 10.1.1.0/24：
-
-```mermaid
-flowchart LR
-
-subgraph 节点 A 公网 IP 22.1.1.1
-nodea[EasyTier<br/>10.144.144.1]
-end
-
-subgraph 节点 B
-nodeb[EasyTier<br/>10.144.144.2]
-end
-
-id1[[10.1.1.0/24]]
-
-nodea <--> nodeb <-.-> id1
-```
-
-要共享子网，在启动 EasyTier 时添加 `-n` 参数：
-
-```bash
-# 与其他节点共享子网 10.1.1.0/24
-sudo easytier-core -i 10.144.144.2 -n 10.1.1.0/24
-```
-
-子网代理信息将自动同步到虚拟网络中的每个节点，每个节点将自动配置相应的路由。您可以验证子网代理设置：
-
-1. 检查路由信息是否已同步（proxy_cidrs 列显示代理的子网）：
-
-```bash
-# 查看路由信息
-easytier-cli route
-```
-
-![路由信息](/assets/image-3.png)
-
-2. 测试是否可以访问代理子网中的节点：
-
-```bash
-# 测试到代理子网的连通性
-ping 10.1.1.2
-```
-
-#### WireGuard 集成
-
-EasyTier 可以作为 WireGuard 服务器，允许任何安装了 WireGuard 客户端的设备（包括 iOS 和 Android）访问 EasyTier 网络。以下是设置示例：
-
-```mermaid
-flowchart LR
-
-ios[[iPhone<br/>已安装 WireGuard]]
-
-subgraph 节点 A 公网 IP 22.1.1.1
-nodea[EasyTier<br/>10.144.144.1]
-end
-
-subgraph 节点 B
-nodeb[EasyTier<br/>10.144.144.2]
-end
-
-id1[[10.1.1.0/24]]
-
-ios <-.-> nodea <--> nodeb <-.-> id1
-```
-
-1. 启动启用 WireGuard 门户的 EasyTier：
-
-```bash
-# 将一个 WireGuard 客户端注册为虚拟 peer 10.144.144.3
-sudo easytier-core -i 10.144.144.1 \
-  --network-secret portal-secret \
-  --vpn-portal wg://0.0.0.0:11013 \
-  --vpn-portal-private-key "$(wg genkey)" \
-  --vpn-portal-client phone=10.144.144.3
-```
-
-2. 获取 WireGuard 客户端配置：
-
-```bash
-# 获取 WireGuard 客户端配置
-easytier-cli vpn-portal
-```
-
-3. 如果输出配置中的 `Peer.Endpoint` 是通配地址，将其替换为 EasyTier
-   节点的公网 IP/域名后即可导入。`Interface.Address` 只是客户端本地地址，
-   可以改为任意 IPv4 地址；EasyTier 会把它转换成已注册的虚拟 peer 地址。
-
-#### 自建公共共享节点
-
-您可以运行自己的公共共享节点来帮助其他节点相互发现。公共共享节点只是一个普通的 EasyTier 网络（具有相同的网络名称和密钥），其他网络可以连接到它。
-
-要运行公共共享节点：
-
-```bash
-# 公共共享节点无需指定 IPv4 地址
-sudo easytier-core --network-name mysharednode --network-secret mysharednode
-```
-
-网络设置成功后，您可以轻松配置它以在系统启动时自动启动。请参阅 [一键注册服务指南](https://easytier.cn/en/guide/network/oneclick-install-as-service.html) 了解如何将 EasyTier 注册为系统服务。
-
-## 相关项目
-
-- [ZeroTier](https://www.zerotier.com/)：用于连接设备的全球虚拟网络。
-- [TailScale](https://tailscale.com/)：旨在简化网络配置的 VPN 解决方案。
-
-### 联系我们
-
-- 💬 **[Telegram 群组](https://t.me/easytier)**
-- 👥 **QQ 群**
-  - 一群 [949700262](https://qm.qq.com/q/wFoTUChqZW)
-  - 二群 [837676408](https://qm.qq.com/q/4V33DrfgHe)
-  - 三群 [957189589](https://qm.qq.com/q/YNyTQjwlai)
-
-## 许可证
-
-EasyTier 在 [LGPL-3.0](https://github.com/EasyTier/EasyTier/blob/main/LICENSE) 许可下发布。
-
-## 使用规范
-
-请仅将 EasyTier 用于合法用途，并遵守适用的法律法规。使用者有责任确保其已获授权连接和管理相关网络与设备。
-
-## 赞助
-
-本项目的 CDN 加速和安全防护由腾讯云 EdgeOne 赞助。
-
-<p align="center">
-<a href="https://edgeone.ai/?from=github" target="_blank">
-<img src="assets/edgeone.png" width="200">
-</a>
-</p>
-
-特别感谢 [浪浪云](https://langlangy.cn/?i26c5a5) 和 [雨云](https://www.rainyun.com/NjM0NzQ1_) 赞助我们的公共服务器。
-也感谢 [林枫云](https://www.dkdun.cn/aff/RZGBFYSW) 对 EasyTier 的支持。
-
-<p align="center">
-<a href="https://langlangy.cn/?i26c5a5" target="_blank">
-<img src="assets/langlang.png" width="200">
-</a>
-<a href="https://langlangy.cn/?i26c5a5" target="_blank">
-<img src="assets/raincloud.png" width="200">
-</a>
-<a href="https://www.dkdun.cn/aff/RZGBFYSW" target="_blank">
-<img src="assets/linfengyun.png" width="200" alt="林枫云">
-</a>
-</p>
-
-如果您觉得 EasyTier 有帮助，请考虑赞助我们。软件开发和维护需要大量的时间和精力，您的赞助将帮助我们更好地维护和改进 EasyTier。
-
-<p align="center">
-<img src="assets/wechat.png" width="200">
-<img src="assets/alipay.png" width="200">
-</p>
+感谢 [EasyTier 贡献者](https://github.com/EasyTier/EasyTier) 提供组网核心。本项目不是 EasyTier 官方发布版，保留[上游许可证](LICENSE)，应用包内也包含许可证副本。

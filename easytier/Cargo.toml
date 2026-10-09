@@ -26,6 +26,11 @@ name = "easytier-cli"
 path = "src/easytier-cli.rs"
 required-features = ["management", "cli"]
 
+[[bin]]
+name = "easytier-native-service"
+path = "src/bin/easytier-native-service.rs"
+required-features = ["management", "cli"]
+
 [lib]
 name = "easytier"
 path = "src/lib.rs"

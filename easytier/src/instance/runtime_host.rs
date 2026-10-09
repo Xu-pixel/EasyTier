@@ -39,6 +39,10 @@ pub(crate) struct NativeInstanceRuntimeHost {
 }
 
 impl NativeInstanceRuntimeHost {
+    pub(crate) fn tun_device_name(&self) -> Option<String> {
+        self.global_ctx.get_tun_device_name()
+    }
+
     pub(crate) fn new(global_ctx: ArcGlobalCtx) -> Arc<Self> {
         let cancel = CancellationToken::new();
         let tun = NativeTunRuntime::new(global_ctx.clone(), cancel.clone());

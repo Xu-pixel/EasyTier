@@ -51,6 +51,14 @@ pub fn subscribe_native_instance_event(
         .map(NativeInstanceRuntimeHost::subscribe_event)
 }
 
+/// Returns the active native TUN name, including names allocated by macOS.
+/// The configured dev_name can be empty and is not a runtime interface name.
+pub fn native_instance_tun_device_name(instance: &NativeCoreInstance) -> Option<String> {
+    instance
+        .runtime_host::<NativeInstanceRuntimeHost>()
+        .and_then(NativeInstanceRuntimeHost::tun_device_name)
+}
+
 #[cfg(feature = "management-rpc")]
 pub fn native_instance_manager_with_runtime(
     runtime_handle: tokio::runtime::Handle,
