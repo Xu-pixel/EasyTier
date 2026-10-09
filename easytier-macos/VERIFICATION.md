@@ -49,3 +49,12 @@
 - 菜单栏使用原生 NSImage 模板绘制环形标志；移除背景色块和品牌色，随系统菜单栏适配单色。Dock 图标不变。
 - 检查实际生成图像：两种状态均为模板图像，边角和环中心透明，像素 RGB 通道一致；已连接最大 alpha 为 1，未连接为 0.349（8 bit 下的 35%）。
 - 发布包已编译，签名和 ZIP 完整性检查通过。
+
+## build 15 签名发布包验证 — 2026-10-09
+
+- 使用提供的 `EasyTier-2.7.0-arm64-notarized.zip` 替换 Release 安装包，保留 ZIP 原始字节，没有重新构建或修改签名。
+- 包内版本为 2.7.0、build 15、arm64、最低 macOS 14；源码提交为 `bf7b53897265347c75fd37826941682bb91ca5d7`，核心版本为 `easytier-core 2.7.0-bf7b5389`。
+- `codesign --verify --deep --strict` 验证主应用及三个辅助程序通过；签名为 `Developer ID Application: Yuhui Bie (8G32Q77KJ8)`，启用 Hardened Runtime。
+- `xcrun stapler validate` 通过；`spctl --assess --type execute --verbose=4` 返回 `accepted`，来源为 `Notarized Developer ID`。
+- 主应用和三个辅助程序中，所有含文件数据的 Mach-O section 内容与原 build 15 一致；Resources 与 Info.plist 也一致。该检查核对签名前后的程序内容，未重新运行组网测试或中断当前连接。
+- ZIP 完整性检查通过，Release 校验文件和构建记录同步更新。

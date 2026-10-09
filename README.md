@@ -36,12 +36,12 @@ Screenshots were supplied from actual use; network names have been obscured in t
 
 This release supports **Apple Silicon (arm64), macOS 14 or newer**. It was built and locally tested on macOS 15.7.9. Intel and universal packages are not included.
 
-1. Download `EasyTier-macOS-arm64.zip` from this repository's Releases page.
+1. Download `EasyTier-2.7.0-arm64-notarized.zip` from this repository's Releases page.
 2. Extract it and move `EasyTier.app` to Applications.
 3. Open the app, add a network, and save its name, secret and initial peers. Use the same name and secret as your other EasyTier nodes.
 4. Enable the network and authorize installation of the privileged helper when macOS asks.
 
-The app bundles the core, CLI and helper. No separate Rust, Homebrew or EasyTier installation is needed to run it. This community build is ad-hoc signed and **not Developer ID signed or notarized**, so macOS may restrict opening it.
+The app bundles the core, CLI and helper. No separate Rust, Homebrew or EasyTier installation is needed to run it. The release is **Developer ID signed and notarized by Apple**, with a stapled notarization ticket. `SHA256SUMS.txt` and `BUILD-INFO.txt` accompany the archive.
 
 Network secrets are stored in local TOML files with mode `0600`, under `~/Library/Application Support/EasyTierMac/`; they are not stored in Keychain. See the [client documentation](easytier-macos/README.md) for service paths and storage details.
 

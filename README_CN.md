@@ -36,12 +36,12 @@
 
 当前发布包支持 **Apple Silicon（arm64）、macOS 14 及以上版本**，在 macOS 15.7.9 本机构建与验证。暂不提供 Intel 或通用架构安装包。
 
-1. 从本仓库 Releases 下载 `EasyTier-macOS-arm64.zip`。
+1. 从本仓库 Releases 下载 `EasyTier-2.7.0-arm64-notarized.zip`。
 2. 解压，将 `EasyTier.app` 放入「应用程序」。
 3. 打开应用，添加网络，填写并保存名称、密钥和初始节点；名称与密钥需和其他 EasyTier 节点一致。
 4. 开启网络，按 macOS 提示授权安装特权辅助服务。
 
-包内包含核心、CLI 和辅助服务，运行时不需要另装 Rust、Homebrew 或 EasyTier。本社区构建使用临时签名，**未进行 Developer ID 签名及公证**，macOS 可能限制打开。
+包内包含核心、CLI 和辅助服务，运行时不需要另装 Rust、Homebrew 或 EasyTier。发布包已完成 **Developer ID 签名及 Apple 公证**，应用附带公证票据；附件同时提供 `SHA256SUMS.txt` 和 `BUILD-INFO.txt`。
 
 网络密钥保存在 `~/Library/Application Support/EasyTierMac/` 下的本地 TOML 文件中，权限为 `0600`，不访问钥匙串。后台路径与存储细节见[客户端说明](easytier-macos/README.md)。
 
