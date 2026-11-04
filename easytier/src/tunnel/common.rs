@@ -1,4 +1,5 @@
 use bon::builder;
+#[cfg(not(target_os = "macos"))]
 use network_interface::NetworkInterfaceConfig as _;
 use std::net::{IpAddr, SocketAddr};
 
@@ -10,11 +11,37 @@ pub(crate) fn get_interface_name_by_ip(local_ip: &IpAddr) -> Option<String> {
     if local_ip.is_unspecified() || local_ip.is_multicast() {
         return None;
     }
-    let ifaces = network_interface::NetworkInterface::show().ok()?;
-    for iface in ifaces {
-        for addr in iface.addr {
-            if addr.ip() == *local_ip {
-                return Some(iface.name);
+    // network-interface 2.x calls if_nametoindex for every address. On macOS
+    // each call enumerates the interfaces again. We only need a name here:
+    // one fresh getifaddrs scan avoids the quadratic work without caching stale
+    // addresses across Wi-Fi changes or weakening physical-interface binding.
+    #[cfg(target_os = "macos")]
+    {
+        for interface in nix::ifaddrs::getifaddrs().ok()? {
+            let Some(address) = interface.address else {
+                continue;
+            };
+            let matches = match local_ip {
+                IpAddr::V4(ip) => address
+                    .as_sockaddr_in()
+                    .is_some_and(|addr| addr.ip() == *ip),
+                IpAddr::V6(ip) => address
+                    .as_sockaddr_in6()
+                    .is_some_and(|addr| addr.ip() == *ip),
+            };
+            if matches {
+                return Some(interface.interface_name);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let ifaces = network_interface::NetworkInterface::show().ok()?;
+        for iface in ifaces {
+            for addr in iface.addr {
+                if addr.ip() == *local_ip {
+                    return Some(iface.name);
+                }
             }
         }
     }
@@ -261,6 +288,84 @@ pub(crate) mod tests {
     };
 
     use crate::common::netns::NetNS;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_interface_lookup_matches_live_addresses() {
+        use network_interface::{NetworkInterface, NetworkInterfaceConfig};
+        for interface in NetworkInterface::show().unwrap() {
+            for address in interface.addr {
+                let ip = address.ip();
+                if ip.is_unspecified() || ip.is_multicast() {
+                    continue;
+                }
+                let name =
+                    super::get_interface_name_by_ip(&ip).expect("local interface must resolve");
+                // An address can occur on more than one interface; either matching interface is valid.
+                assert!(
+                    NetworkInterface::show()
+                        .unwrap()
+                        .iter()
+                        .any(|candidate| candidate.name == name
+                            && candidate.addr.iter().any(|a| a.ip() == ip))
+                );
+            }
+        }
+        for ip in ["0.0.0.0", "::", "224.0.0.1", "ff02::1"] {
+            assert!(super::get_interface_name_by_ip(&ip.parse().unwrap()).is_none());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn macos_interface_bound_udp_still_delivers_packets() {
+        let receiver = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let sender = super::bind::<tokio::net::UdpSocket>()
+            .addr("127.0.0.1:0".parse().unwrap())
+            .call()
+            .await
+            .unwrap();
+        sender
+            .send_to(b"bound-interface", receiver.local_addr().unwrap())
+            .await
+            .unwrap();
+        let mut buffer = [0; 32];
+        let (count, _) = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            receiver.recv_from(&mut buffer),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(&buffer[..count], b"bound-interface");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "manual performance comparison; no timing assertion"]
+    fn macos_interface_lookup_benchmark() {
+        use network_interface::{NetworkInterface, NetworkInterfaceConfig};
+        let ip = std::net::IpAddr::from([127, 0, 0, 1]);
+        let count = 1000;
+        let start = Instant::now();
+        for _ in 0..count {
+            let interfaces = NetworkInterface::show().unwrap();
+            std::hint::black_box(
+                interfaces
+                    .into_iter()
+                    .find(|i| i.addr.iter().any(|a| a.ip() == ip)),
+            );
+        }
+        let before = start.elapsed();
+        let start = Instant::now();
+        for _ in 0..count {
+            std::hint::black_box(super::get_interface_name_by_ip(&ip));
+        }
+        eprintln!(
+            "macOS interface lookup ({count} calls): old={before:?}, new={:?}",
+            start.elapsed()
+        );
+    }
 
     #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
     #[test]

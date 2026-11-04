@@ -2,6 +2,30 @@ import SwiftUI
 import AppKit
 import EasyTierKit
 
+struct ConfigWindowView: View {
+    @EnvironmentObject var store: AppStore
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("网络配置").font(.title2.weight(.semibold))
+                    Text(store.profile.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Button("完成") { onClose() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 18)
+            Divider()
+            SettingsView().id(store.selectedNetworkID)
+        }
+        .frame(width: 640, height: 680)
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
     @State private var draft = NetworkProfile()
@@ -65,7 +89,11 @@ struct SettingsView: View {
             .disabled(locked || !loaded)
             .frame(maxWidth: 740)
             HStack(spacing: 14) {
-                if let message = message ?? store.error { Text(message).foregroundStyle(.secondary).lineLimit(2) }
+                if let message = message ?? store.error {
+                    Text(message).foregroundStyle(.secondary).lineLimit(2)
+                } else if locked {
+                    Text("网络运行中，请先停止网络再修改配置。").foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
                 Button("还原") { load() }.disabled(!loaded || !store.editingDirty)
                 Button("保存") { save() }
@@ -75,6 +103,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity)
         .onAppear { load() }
+        .onDisappear { store.editingDirty = false }
         .onChange(of: draft) { _, _ in updateDirty() }
         .onChange(of: secret) { _, _ in updateDirty() }
     }
@@ -105,7 +134,7 @@ struct SettingsView: View {
             }
             try store.save(draft, secret: secret)
             originalSecret = secret
-            message = nil
+            message = "配置已保存。"
             Task { await store.refresh() }
         } catch { message = error.localizedDescription }
     }

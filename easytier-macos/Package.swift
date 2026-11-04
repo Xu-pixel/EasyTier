@@ -8,7 +8,8 @@ let package = Package(
     targets: [
         .target(name: "EasyTierKit"),
         .executableTarget(name: "EasyTierMac", dependencies: ["EasyTierKit"]),
-        .testTarget(name: "EasyTierKitTests", dependencies: ["EasyTierKit"])
+        .testTarget(name: "EasyTierKitTests", dependencies: ["EasyTierKit"]),
+        .testTarget(name: "EasyTierMacTests", dependencies: ["EasyTierMac", "EasyTierKit"])
     ],
     swiftLanguageModes: [.v5]
 )

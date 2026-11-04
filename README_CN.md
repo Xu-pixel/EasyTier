@@ -26,7 +26,7 @@
 ## 本仓库新增的功能
 
 - 原生网络列表、设备搜索、详情和设置，跟随系统浅色与深色外观。
-- 主窗口、迷你窗口、菜单栏操作；应用运行期间保留 Dock 图标。
+- 主窗口、迷你窗口、菜单栏操作；窗口打开时显示 Dock 图标，关闭最后一个窗口后仅驻留菜单栏。
 - 设备延迟、次要 IP 信息和缺失信息占位；实心绿点表示直连，空心绿点表示中继。
 - 透明背景的单色菜单栏标志，未连接时变浅。
 - 调用上游实例管理器控制真实连接；退出时等待网络实例和 TUN 释放，关闭窗口后仍可在菜单栏操作。
@@ -55,7 +55,7 @@
 
 `macos-native-gui/v2.7.0` 分支基于上游正式标签 **`v2.7.0`**，提交为 `8b7f1f0196edb5b580829ed5f135050fb5853478`。
 
-原生客户端位于 [`easytier-macos/`](easytier-macos/)。Rust 项目的改动包括：新增 [`easytier-native-service`](easytier/src/bin/easytier-native-service.rs) 二进制与 Cargo 构建目标，以及两个读取实际 TUN 接口名称的小接口。辅助服务调用已有 `NativeInstanceManager` 完成启停。
+原生客户端位于 [`easytier-macos/`](easytier-macos/)。Rust 项目的改动包括：新增 [`easytier-native-service`](easytier/src/bin/easytier-native-service.rs) 二进制与 Cargo 构建目标，两个读取实际 TUN 接口名称的小接口，以及仅在 macOS 生效的网卡名称查询优化，避免绑定 socket 时反复枚举全部网卡索引。辅助服务调用已有 `NativeInstanceManager` 完成启停。
 
 升级上游时，需要核对 Rust 管理接口、CLI JSON 和配置字段，成套重新构建与验证 App、CLI 和后台。开启网络时会按 SHA-256 比较包内与已安装后台；有差异时，需要先停止活动网络，再授权安装更新。不支持任意替换上游二进制。
 

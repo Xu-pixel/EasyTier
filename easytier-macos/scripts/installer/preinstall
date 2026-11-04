@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+# Ask the GUI to finish its normal disconnect-and-quit sequence before replacing it.
+# Never kill the GUI or the privileged network service during installation.
+if ! /usr/bin/pgrep -x EasyTierMac >/dev/null; then
+    exit 0
+fi
+console_uid=$(/usr/bin/stat -f %u /dev/console)
+if [[ "$console_uid" -eq 0 ]]; then
+    echo "请登录桌面并退出 EasyTier 后重新安装。" >&2
+    exit 1
+fi
+while IFS= read -r gui_pid; do
+    owner=$(/bin/ps -o uid= -p "$gui_pid" | /usr/bin/tr -d ' ')
+    if [[ -n "$owner" && "$owner" != "$console_uid" ]]; then
+        echo "其他用户正在运行 EasyTier，请先让该用户退出应用后重新安装。" >&2
+        exit 1
+    fi
+done < <(/usr/bin/pgrep -x EasyTierMac || true)
+
+if ! /bin/launchctl asuser "$console_uid" /usr/bin/sudo -u "#$console_uid" /usr/bin/osascript <<'APPLESCRIPT'
+with timeout of 60 seconds
+    tell application id "com.easytier.native" to quit
+end timeout
+APPLESCRIPT
+then
+    echo "无法正常退出 EasyTier，请在应用中断开网络并退出后重新安装。" >&2
+    exit 1
+fi
+for ((attempt = 0; attempt < 60; attempt++)); do
+    if ! /usr/bin/pgrep -x EasyTierMac >/dev/null; then
+        exit 0
+    fi
+    /bin/sleep 1
+done
+echo "EasyTier 尚未完成断开，安装已取消。请处理应用中的提示后重新安装。" >&2
+exit 1

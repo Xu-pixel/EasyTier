@@ -2,10 +2,15 @@ import SwiftUI
 import AppKit
 import EasyTierKit
 
+enum AppPage: String, CaseIterable, Identifiable {
+    case connection = "连接", settings = "设置"
+    var id: Self { self }
+}
+
 @MainActor
 final class AppStore: ObservableObject {
     @Published var library: NetworkLibrary
-    @Published var page: AppPage = .connection
+    @Published var page: AppPage = .connection { didSet { updatePolling() } }
     @Published var editingDirty = false
     @Published var demoConnected = true
     var profile: NetworkProfile { library.selected.profile }
@@ -16,17 +21,73 @@ final class AppStore: ObservableObject {
     @Published var connected = false
     @Published var refreshing = false
     @Published var error: String?
-    @Published var lastRefresh: Date?
+    private(set) var lastRefresh: Date?
     @Published var selectedPeer: Peer.ID?
     @Published var ownedCore = false
     @Published var working = false
     @Published var stopping = false
     @Published private(set) var quitting = false
+    private let defaults: UserDefaults
+    private let requestStatus: () async throws -> ServiceState
+    private let requestPeers: (NetworkProfile) async throws -> [Peer]
     private var privilegedSession: CoreSession?
     private struct SavedSession: Codable { var networkID: UUID; var session: CoreSession }
     private var generation = 0
     private var pollingTask: Task<Void, Never>?
     private var networkTask: Task<Void, Never>?
+    private var refreshInFlight = false
+    private var pendingRefresh: Bool?
+    private var deviceWindowVisible = false
+    private var appActive = false
+    private var systemSleeping = false
+    private var pollingStarted = false
+    private var scheduledPolicy: RefreshPolicy?
+
+    private var refreshPolicy: RefreshPolicy {
+        RefreshPolicy(deviceListVisible: deviceWindowVisible && page == .connection,
+                      appActive: appActive, networkEnabled: ownedCore || connected,
+                      lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                      refreshSeconds: profile.refreshSeconds)
+    }
+
+    func setDeviceWindowVisible(_ visible: Bool) {
+        guard deviceWindowVisible != visible else { return }
+        deviceWindowVisible = visible
+        updatePolling()
+    }
+
+    func updateActivity(_ active: Bool) {
+        appActive = active
+        updatePolling()
+    }
+
+    func setSystemSleeping(_ sleeping: Bool) {
+        systemSleeping = sleeping
+        updatePolling(force: true)
+    }
+
+    func updatePolling(force: Bool = false) {
+        guard pollingStarted else { return }
+        let policy = refreshPolicy
+        guard force || scheduledPolicy != policy else { return }
+        pollingTask?.cancel()
+        pollingTask = nil
+        scheduledPolicy = policy
+        guard !demo, !quitting, !systemSleeping else { return }
+        pollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.refresh(automatic: true)
+                guard !Task.isCancelled else { return }
+                let policy = self.refreshPolicy
+                self.scheduledPolicy = policy
+                do {
+                    try await Task.sleep(for: .seconds(policy.interval),
+                                         tolerance: .seconds(policy.interval >= 30 ? 5 : 1))
+                } catch { return }
+            }
+        }
+    }
 
     var localPeer: Peer? { peers.first(where: \.isLocal) }
     var activePeer: Peer? { peers.first { $0.id == selectedPeer } }
@@ -42,9 +103,13 @@ final class AppStore: ObservableObject {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("EasyTierMac")
     }
 
-    init() {
+    init(defaults: UserDefaults = .standard,
+         requestStatus: @escaping () async throws -> ServiceState = { try await ServiceInstaller.client().request("status") },
+         requestPeers: @escaping (NetworkProfile) async throws -> [Peer] = { try await CLIClient.peers(profile: $0) }) {
+        self.defaults = defaults
+        self.requestStatus = requestStatus
+        self.requestPeers = requestPeers
         demo = ProcessInfo.processInfo.arguments.contains("--demo")
-        let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: "networkLibrary"),
            let saved = try? JSONDecoder().decode(NetworkLibrary.self, from: data) {
             library = saved
@@ -68,14 +133,10 @@ final class AppStore: ObservableObject {
     }
 
     func startPolling() {
-        guard pollingTask == nil else { return }
-        pollingTask = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                let interval = self?.profile.refreshSeconds ?? 5
-                try? await Task.sleep(for: .seconds(interval))
-            }
-        }
+        guard !pollingStarted || pollingTask == nil else { return }
+        pollingStarted = true
+        appActive = NSApp.isActive
+        updatePolling(force: true)
     }
 
     func loadDemo() {
@@ -83,36 +144,68 @@ final class AppStore: ObservableObject {
         lastRefresh = Date()
     }
 
-    func refresh() async {
-        guard !demo, !refreshing, !working, !quitting else { return }
-        refreshing = true
+    func refresh(automatic: Bool = false) async {
+        guard !demo, !working, !quitting, !systemSleeping else { return }
+        guard !refreshInFlight else {
+            // Preserve an explicit refresh or a foreground transition while a status request finishes.
+            if !automatic || refreshPolicy.fetchPeers {
+                pendingRefresh = (pendingRefresh ?? true) && automatic
+            }
+            return
+        }
+        refreshInFlight = true
+        if !automatic { refreshing = true }
         let requestGeneration = generation
-        defer { refreshing = false }
+        defer {
+            refreshInFlight = false
+            if refreshing { refreshing = false }
+            if let pendingRefresh {
+                self.pendingRefresh = nil
+                Task { await refresh(automatic: pendingRefresh) }
+            }
+        }
         do {
-            let service = try ServiceInstaller.client()
-            let state = try await service.request("status")
-            guard requestGeneration == generation else { return }
+            let state = try await requestStatus()
+            guard requestGeneration == generation, !systemSleeping, !quitting else { return }
             if let active = state.instances.first(where: { instance in library.networks.contains { $0.id == instance.id } }),
                active.id != selectedNetworkID {
                 try library.select(active.id)
             }
-            ownedCore = state.instances.contains { $0.id == selectedNetworkID }
+            let instance = state.instances.first { $0.id == selectedNetworkID }
+            let ownsInstance = instance != nil
+            if ownedCore != ownsInstance { ownedCore = ownsInstance }
             guard ownedCore else {
-                connected = false; peers = []; selectedPeer = nil
+                clearPeerState()
+                return
+            }
+            // Hidden/compact windows only need service state, not a CLI process and a full device list.
+            if automatic && !refreshPolicy.fetchPeers {
+                let running = instance?.running == true
+                if connected != running { connected = running }
                 return
             }
             let requestProfile = profile
-            let result = try await CLIClient.peers(profile: requestProfile)
-            guard requestGeneration == generation, !working else { return }
-            peers = result; connected = true; lastRefresh = Date()
-            if !stopping { error = nil }
-            if !peers.contains(where: { $0.id == selectedPeer }) { selectedPeer = nil }
+            let result = try await requestPeers(requestProfile)
+            guard requestGeneration == generation, !working, !systemSleeping, !quitting else { return }
+            if peers != result { peers = result }
+            if !connected { connected = true }
+            lastRefresh = Date()
+            if !stopping && error != nil { error = nil }
+            if let selectedPeer, !peers.contains(where: { $0.id == selectedPeer }) { self.selectedPeer = nil }
         } catch {
-            guard requestGeneration == generation else { return }
-            connected = false; peers = []; selectedPeer = nil
+            guard requestGeneration == generation, !systemSleeping, !quitting else { return }
+            clearPeerState()
             // A failed status request is not proof that an owned instance stopped.
-            if ownedCore { self.error = "后台控制暂不可用，连接状态尚未确认。" }
+            if ownedCore && self.error != "后台控制暂不可用，连接状态尚未确认。" {
+                self.error = "后台控制暂不可用，连接状态尚未确认。"
+            }
         }
+    }
+
+    private func clearPeerState() {
+        if connected { connected = false }
+        if !peers.isEmpty { peers = [] }
+        if selectedPeer != nil { selectedPeer = nil }
     }
 
     func save(_ profile: NetworkProfile, secret: String) throws {
@@ -121,7 +214,7 @@ final class AppStore: ObservableObject {
         try updated.update(profile)
         let data = try JSONEncoder().encode(updated)
         try ConfigFileStore(directory: supportDirectory).save(profile, secret: secret, networkID: selectedNetworkID)
-        UserDefaults.standard.set(data, forKey: "networkLibrary")
+        defaults.set(data, forKey: "networkLibrary")
         generation += 1
         library = updated
         editingDirty = false
@@ -181,7 +274,7 @@ final class AppStore: ObservableObject {
     }
 
     private func commitLibrary(_ library: NetworkLibrary) throws {
-        UserDefaults.standard.set(try JSONEncoder().encode(library), forKey: "networkLibrary")
+        defaults.set(try JSONEncoder().encode(library), forKey: "networkLibrary")
         generation += 1
         self.library = library
         resetConnectionView()
@@ -215,12 +308,12 @@ final class AppStore: ObservableObject {
     func startSystemTunnel() async {
         guard !working, !quitting else { return }
         working = true; error = nil; generation += 1
-        defer { working = false; Task { await refresh() } }
+        defer { working = false; Task { await refresh(); updatePolling(force: true) } }
         do {
             let config = try prepareConfig(noTun: profile.noTun)
             let service = try await ServiceInstaller.ensure(rpcPort: profile.rpcPort, legacySession: privilegedSession)
             privilegedSession = nil
-            UserDefaults.standard.removeObject(forKey: "managedCore")
+            defaults.removeObject(forKey: "managedCore")
             let text = try String(contentsOf: config, encoding: .utf8)
             let state = try await service.request("start", id: selectedNetworkID, config: text)
             guard state.instances.contains(where: { $0.id == selectedNetworkID && $0.running }) else {
@@ -235,13 +328,13 @@ final class AppStore: ObservableObject {
         generation += 1
         working = true; stopping = true; error = nil
         networkTask = Task {
-            defer { working = false; stopping = false }
+            defer { working = false; stopping = false; updatePolling(force: true) }
             do {
                 if let session = privilegedSession {
                     // One-time cleanup for versions which launched an external core.
                     try await ManagedCore.stop(session)
                     privilegedSession = nil
-                    UserDefaults.standard.removeObject(forKey: "managedCore")
+                    defaults.removeObject(forKey: "managedCore")
                 } else {
                     let service = try ServiceInstaller.client()
                     let state = try await service.request("stop", id: selectedNetworkID)
@@ -268,11 +361,14 @@ final class AppStore: ObservableObject {
                 if let session = privilegedSession {
                     try await ManagedCore.stop(session)
                     privilegedSession = nil
-                    UserDefaults.standard.removeObject(forKey: "managedCore")
+                    defaults.removeObject(forKey: "managedCore")
                 }
-                let service = try ServiceInstaller.client()
-                if ownedCore || FileManager.default.fileExists(atPath: service.socket) {
-                    try await service.stopNetworks(Set(library.networks.map(\.id)))
+                if let service = try? ServiceInstaller.client() {
+                    if ownedCore || FileManager.default.fileExists(atPath: service.socket) {
+                        try await service.stopNetworks(Set(library.networks.map(\.id)))
+                    }
+                } else if ownedCore {
+                    _ = try ServiceInstaller.client()
                 }
             }
             ownedCore = false; connected = false; peers = []; selectedPeer = nil; error = nil

@@ -4,8 +4,13 @@ import Darwin
 public enum CLIClient {
     public static func binary(_ name: String, directory: String) throws -> URL {
         let paths = directory.isEmpty
-            ? [Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers").path, "/opt/homebrew/bin", "/usr/local/bin"]
-                + (ProcessInfo.processInfo.environment["PATH"] ?? "").components(separatedBy: ":")
+            ? [
+                Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers").path,
+                "/Applications/EasyTier.app/Contents/Helpers",
+                "/Library/Application Support/EasyTierNative/\(getuid())",
+                "/opt/homebrew/bin",
+                "/usr/local/bin"
+            ] + (ProcessInfo.processInfo.environment["PATH"] ?? "").components(separatedBy: ":")
             : [NSString(string: directory).expandingTildeInPath]
         for path in paths where !path.isEmpty {
             let url = URL(fileURLWithPath: path).appendingPathComponent(name)
