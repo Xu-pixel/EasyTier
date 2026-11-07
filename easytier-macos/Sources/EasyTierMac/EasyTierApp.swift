@@ -16,6 +16,8 @@ struct EasyTierApp: App {
                 .accessibilityLabel("EasyTier")
                 .task {
                     delegate.store = store
+                    store.updateActivity(true)
+                    store.setDeviceWindowVisible(true)
                     store.startPolling()
                 }
         }
@@ -96,26 +98,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMainMenuIfNeeded()
         NSApp.setActivationPolicy(.accessory)
         NSApp.applicationIconImage = AppIcon.application
+        store?.updateActivity(true)
+        store?.setDeviceWindowVisible(true)
         store?.startPolling()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { store?.updateActivity(true) }
-    func applicationDidResignActive(_ notification: Notification) { store?.updateActivity(false) }
+    func applicationDidResignActive(_ notification: Notification) {}
     @objc private func willSleep() { store?.setSystemSleeping(true) }
     @objc private func didWake() { store?.setSystemSleeping(false) }
     @objc private func powerStateChanged() { store?.updatePolling() }
 
     @objc private func menuDidBeginTracking(_ notification: Notification) {
         guard let store, store.page == .connection else { return }
-        store.updateActivity(true)
-        store.setDeviceWindowVisible(true)
-        Task { await store.refresh() }
+        if store.peers.isEmpty && store.ownedCore {
+            Task { await store.refresh() }
+        } else {
+            // Freeze background peer mutations while NSHostingMenu is open so
+            // AppKit never diffs ForEach NSMenuItems mid-tracking.
+            store.setDeviceWindowVisible(false)
+        }
     }
 
     @objc private func menuDidEndTracking(_ notification: Notification) {
-        guard let store else { return }
-        store.setDeviceWindowVisible(false)
-        store.updateActivity(NSApp.isActive)
+        guard let store, store.page == .connection else { return }
+        store.setDeviceWindowVisible(true)
+        Task { await store.refresh() }
     }
 
     private func installMainMenuIfNeeded() {
@@ -211,25 +219,20 @@ struct MenuContent: View {
     @EnvironmentObject var store: AppStore
 
     var body: some View {
-        Text("EasyTier · \(store.profile.name) · \(store.connectionLabel)")
+        let rowWidth = peerRowTargetWidth
+        Text(justifiedMenuText(left: "EasyTier · \(store.profile.name)", right: store.connectionLabel, targetWidth: rowWidth))
         if let error = store.error {
             Text("错误：\(error)")
         }
         if let local = store.localPeer, !local.ipv4.isEmpty, local.ipv4 != "-" {
-            Button("复制本机 IP · \(local.ipv4)") { store.copy(local.ipv4) }
+            Button {
+                store.copy(local.ipv4)
+            } label: {
+                Text(justifiedMenuText(left: "复制本机 IP", right: local.ipv4, targetWidth: rowWidth, highlightRight: true))
+            }
         }
         Divider()
-        if store.networkEnabled {
-            Button("停止网络") { store.toggleNetwork(false) }
-                .disabled(store.working)
-        } else {
-            Button("开启网络") { store.toggleNetwork(true) }
-                .disabled(store.working || store.editingDirty)
-        }
-        Button("编辑配置…") {
-            ConfigWindowController.shared.show(store: store)
-        }.keyboardShortcut(",")
-        Menu("网络 · \(store.profile.name)") {
+        if store.library.networks.count > 1 {
             Picker("当前网络", selection: Binding(
                 get: { store.selectedNetworkID },
                 set: { store.selectNetwork($0) }
@@ -242,41 +245,158 @@ struct MenuContent: View {
             .labelsHidden()
             .disabled(store.ownedCore || store.working || store.editingDirty)
             Divider()
-            Button("新建网络…") {
-                store.addNetwork()
-                ConfigWindowController.shared.show(store: store)
-            }.disabled(store.ownedCore || store.working || store.editingDirty)
-            Button("导出配置…") { store.exportConfig() }
-                .disabled(store.editingDirty)
-            if store.library.networks.count > 1 {
-                Divider()
-                Button("删除当前网络", role: .destructive) { store.removeNetwork() }
-                    .disabled(store.ownedCore || store.working || store.editingDirty)
-            }
+        }
+        if store.networkEnabled {
+            Button("停止网络") { store.toggleNetwork(false) }
+                .disabled(store.working)
+        } else {
+            Button("开启网络") { store.toggleNetwork(true) }
+                .disabled(store.working || store.editingDirty)
+        }
+        Button("编辑配置…") {
+            ConfigWindowController.shared.show(store: store)
         }
         if store.networkEnabled {
             Divider()
-            if store.peers.isEmpty {
+            Button("刷新设备") { Task { await store.refresh() } }
+                .disabled(store.demo || store.refreshing)
+            if visiblePeers.isEmpty {
                 Text(store.ownedCore ? "正在获取在线设备…" : "暂无在线设备")
             } else {
-                ForEach(store.peers) { peer in
-                    Button(peerMenuTitle(for: peer)) {
+                ForEach(visiblePeers) { peer in
+                    Button {
                         store.copy(peer.ipv4)
+                    } label: {
+                        Text(peerMenuAttributedTitle(for: peer, targetWidth: rowWidth))
                     }
                     .disabled(peer.ipv4.isEmpty || peer.ipv4 == "-")
                 }
             }
-            Button("刷新设备") { Task { await store.refresh() } }
-                .keyboardShortcut("r")
-                .disabled(store.demo || store.refreshing)
         }
         Divider()
         Button("查看核心日志") { store.openCoreLog() }
-        Button("退出 EasyTier") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("退出 EasyTier") { NSApp.terminate(nil) }
     }
 
-    private func peerMenuTitle(for peer: Peer) -> String {
-        let detail = peer.isLocal ? "本机" : "\(peer.isDirect ? "直连" : "中继") · \(peer.latencyLabel)"
-        return "\(peer.name) · \(peer.addressLabel) (\(detail))"
+    private var visiblePeers: [Peer] {
+        var byKey: [String: Peer] = [:]
+        var order: [String] = []
+        for peer in store.peers {
+            let ip = (peer.ipv4.isEmpty || peer.ipv4 == "-") ? "" : peer.ipv4
+            let key = ip.isEmpty ? "id:\(peer.id)" : "ip:\(ip)"
+            if let existing = byKey[key] {
+                if shouldPrefer(peer, over: existing) {
+                    byKey[key] = peer
+                }
+            } else {
+                order.append(key)
+                byKey[key] = peer
+            }
+        }
+        return order.compactMap { byKey[$0] }
+    }
+
+    private func shouldPrefer(_ candidate: Peer, over existing: Peer) -> Bool {
+        if candidate.isLocal != existing.isLocal { return candidate.isLocal }
+        if candidate.isDirect != existing.isDirect { return candidate.isDirect }
+        let candidateConnecting = isPeerConnecting(candidate)
+        let existingConnecting = isPeerConnecting(existing)
+        if candidateConnecting != existingConnecting { return !candidateConnecting }
+        let cLat = Double(candidate.latMS) ?? .greatestFiniteMagnitude
+        let eLat = Double(existing.latMS) ?? .greatestFiniteMagnitude
+        return cLat < eLat
+    }
+
+    private var peerRowTargetWidth: CGFloat {
+        let leftFont = NSFont.menuFont(ofSize: 0)
+        var maxLeft: CGFloat = 120
+        var maxRight: CGFloat = 120
+        for peer in visiblePeers {
+            let leftStr = peerLeftString(for: peer)
+            let lw = (leftStr as NSString).size(withAttributes: [.font: leftFont]).width
+            let rw = peerRightAttributedString(for: peer).size().width
+            maxLeft = max(maxLeft, lw)
+            maxRight = max(maxRight, rw)
+        }
+        return ceil(max(300, maxLeft + 28 + maxRight))
+    }
+
+    private func isPeerConnecting(_ peer: Peer) -> Bool {
+        if peer.isLocal {
+            return !store.profile.noTun && store.profile.dhcp && (peer.ipv4.isEmpty || peer.ipv4 == "-")
+        }
+        guard let value = Double(peer.latMS), value.isFinite, value > 0 else { return true }
+        if !peer.isDirect && value >= 500 && value.truncatingRemainder(dividingBy: 500) == 0 {
+            return true
+        }
+        return false
+    }
+
+    private func peerLeftString(for peer: Peer) -> String {
+        let dot = (!peer.isLocal && !peer.isDirect) ? "○" : "●"
+        let trimmed = peer.name.count > 24 ? String(peer.name.prefix(23)) + "…" : peer.name
+        return "\(dot)  \(trimmed)"
+    }
+
+    private func peerRightAttributedString(for peer: Peer) -> NSAttributedString {
+        let baseSize = NSFont.menuFont(ofSize: 0).pointSize
+        let ipFont = NSFont.monospacedDigitSystemFont(ofSize: baseSize, weight: .regular)
+        let tagFont = NSFont.monospacedDigitSystemFont(ofSize: baseSize - 1, weight: .regular)
+        let ip = (peer.ipv4.isEmpty || peer.ipv4 == "-") ? "" : peer.ipv4
+        let connecting = isPeerConnecting(peer)
+        let tag: String
+        if peer.isLocal {
+            tag = connecting ? "正在获取 IP…" : "本机"
+        } else if connecting {
+            tag = "连接中…"
+        } else {
+            tag = "\(peer.isDirect ? "直连" : "中继") \(peer.latencyLabel)"
+        }
+
+        let right = NSMutableAttributedString()
+        if !ip.isEmpty {
+            right.append(NSAttributedString(string: ip + "  ", attributes: [.font: ipFont]))
+        }
+        right.append(NSAttributedString(string: tag, attributes: [
+            .font: tagFont,
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]))
+        return right
+    }
+
+    private func peerMenuAttributedTitle(for peer: Peer, targetWidth: CGFloat) -> AttributedString {
+        let leftFont = NSFont.menuFont(ofSize: 0)
+        let leftStr = peerLeftString(for: peer)
+        let leftAttr = NSMutableAttributedString(string: leftStr, attributes: [.font: leftFont])
+        let dotRange = (leftStr as NSString).rangeOfComposedCharacterSequence(at: 0)
+        let dotColor = isPeerConnecting(peer) ? NSColor.systemOrange : NSColor.systemGreen
+        leftAttr.addAttribute(.foregroundColor, value: dotColor, range: dotRange)
+
+        let rightAttr = peerRightAttributedString(for: peer)
+        let full = NSMutableAttributedString(attributedString: leftAttr)
+        full.append(rightAttr)
+        let gap = max(16, targetWidth - full.size().width)
+        let lastRange = (leftStr as NSString).rangeOfComposedCharacterSequence(at: (leftStr as NSString).length - 1)
+        leftAttr.addAttribute(.kern, value: gap, range: lastRange)
+        leftAttr.append(rightAttr)
+        return (try? AttributedString(leftAttr, including: \.appKit)) ?? AttributedString(leftStr)
+    }
+
+    private func justifiedMenuText(left: String, right: String, targetWidth: CGFloat, highlightRight: Bool = false) -> AttributedString {
+        let leftFont = NSFont.menuFont(ofSize: 0)
+        let rightFont = NSFont.monospacedDigitSystemFont(ofSize: leftFont.pointSize, weight: .regular)
+        let leftAttr = NSMutableAttributedString(string: left, attributes: [.font: leftFont])
+        var rightAttrs: [NSAttributedString.Key: Any] = [.font: rightFont]
+        if !highlightRight {
+            rightAttrs[.foregroundColor] = NSColor.secondaryLabelColor
+        }
+        let rightAttr = NSAttributedString(string: right, attributes: rightAttrs)
+        let full = NSMutableAttributedString(attributedString: leftAttr)
+        full.append(rightAttr)
+        let gap = max(16, targetWidth - full.size().width)
+        let lastRange = (left as NSString).rangeOfComposedCharacterSequence(at: (left as NSString).length - 1)
+        leftAttr.addAttribute(.kern, value: gap, range: lastRange)
+        leftAttr.append(rightAttr)
+        return (try? AttributedString(leftAttr, including: \.appKit)) ?? AttributedString("\(left) · \(right)")
     }
 }

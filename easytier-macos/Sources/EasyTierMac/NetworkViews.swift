@@ -4,15 +4,42 @@ import EasyTierKit
 
 struct ConfigWindowView: View {
     @EnvironmentObject var store: AppStore
+    @State private var confirmRemoval = false
     let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("网络配置").font(.title2.weight(.semibold))
-                    Text(store.profile.name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text("网络配置").font(.title2.weight(.semibold))
+                Picker("当前网络", selection: Binding(
+                    get: { store.selectedNetworkID },
+                    set: { store.selectNetwork($0) }
+                )) {
+                    ForEach(store.library.networks) { network in
+                        Text(network.profile.name).tag(network.id)
+                    }
                 }
+                .labelsHidden()
+                .frame(maxWidth: 200)
+                .disabled(store.ownedCore || store.working || store.editingDirty)
+                Button {
+                    store.addNetwork()
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .help("新建网络")
+                .disabled(store.ownedCore || store.working || store.editingDirty)
+                if store.library.networks.count > 1 {
+                    Button(role: .destructive) {
+                        confirmRemoval = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .help("删除当前网络")
+                    .disabled(store.ownedCore || store.working || store.editingDirty)
+                }
+                Button("导出…") { store.exportConfig() }
+                    .disabled(store.editingDirty)
                 Spacer()
                 Button("完成") { onClose() }
                     .keyboardShortcut(.cancelAction)
@@ -23,6 +50,9 @@ struct ConfigWindowView: View {
             SettingsView().id(store.selectedNetworkID)
         }
         .frame(width: 640, height: 680)
+        .confirmationDialog("删除网络“\(store.profile.name)”？", isPresented: $confirmRemoval) {
+            Button("删除网络", role: .destructive) { store.removeNetwork() }
+        }
     }
 }
 

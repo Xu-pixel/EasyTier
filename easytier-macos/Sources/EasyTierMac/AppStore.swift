@@ -95,7 +95,12 @@ final class AppStore: ObservableObject {
         if demo { return demoConnected ? "已连接 · 演示" : "未连接 · 演示" }
         if stopping { return "正在断开" }
         if working { return "正在连接" }
-        if connected { return "已连接" }
+        if connected {
+            if !profile.noTun && profile.dhcp && (localPeer?.ipv4.isEmpty ?? true) {
+                return "正在连接"
+            }
+            return "已连接"
+        }
         return ownedCore ? "正在连接" : "未连接"
     }
     var status: String { demo ? "演示模式" : working ? "正在处理" : connected ? "服务已连接" : "服务未连接" }
@@ -308,7 +313,18 @@ final class AppStore: ObservableObject {
     func startSystemTunnel() async {
         guard !working, !quitting else { return }
         working = true; error = nil; generation += 1
-        defer { working = false; Task { await refresh(); updatePolling(force: true) } }
+        defer {
+            working = false
+            Task {
+                await refresh()
+                updatePolling(force: true)
+                for delay in [1, 2, 3, 5] {
+                    try? await Task.sleep(for: .seconds(delay))
+                    guard ownedCore, !working, !quitting, !systemSleeping else { break }
+                    await refresh()
+                }
+            }
+        }
         do {
             let config = try prepareConfig(noTun: profile.noTun)
             let service = try await ServiceInstaller.ensure(rpcPort: profile.rpcPort, legacySession: privilegedSession)
