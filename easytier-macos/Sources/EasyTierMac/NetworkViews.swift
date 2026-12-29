@@ -74,6 +74,7 @@ struct SettingsView: View {
                     SecureField("密钥", text: $secret)
                     TextField("设备名称", text: $draft.hostname)
                 }
+                .disabled(locked)
                 Section("地址") {
                     Toggle("自动分配 IP", isOn: $draft.dhcp)
                     if !draft.dhcp {
@@ -85,6 +86,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .disabled(locked)
                 Section("引导节点") { PeerFields(value: $draft.peers) }
                 Section {
                     DisclosureGroup("高级设置", isExpanded: $advanced) {
@@ -113,22 +115,23 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .disabled(locked)
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .disabled(locked || !loaded)
+            .disabled(store.working || !loaded)
             .frame(maxWidth: 740)
             HStack(spacing: 14) {
                 if let message = message ?? store.error {
                     Text(message).foregroundStyle(.secondary).lineLimit(2)
                 } else if locked {
-                    Text("网络运行中，请先停止网络再修改配置。").foregroundStyle(.secondary).lineLimit(1)
+                    Text("运行中仅可修改引导节点，下次启动网络时生效。").foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
                 Button("还原") { load() }.disabled(!loaded || !store.editingDirty)
                 Button("保存") { save() }
                     .buttonStyle(.borderedProminent).keyboardShortcut("s")
-                    .disabled(locked || !loaded || !store.editingDirty)
+                    .disabled(store.working || !loaded || !store.editingDirty)
             }.padding(.horizontal, 28).padding(.vertical, 18).frame(maxWidth: 740)
         }
         .frame(maxWidth: .infinity)
@@ -164,34 +167,56 @@ struct SettingsView: View {
             }
             try store.save(draft, secret: secret)
             originalSecret = secret
-            message = "配置已保存。"
+            message = locked ? "引导节点已保存，下次启动网络时生效。" : "配置已保存。"
             Task { await store.refresh() }
         } catch { message = error.localizedDescription }
     }
 }
 
-private struct PeerField: Identifiable, Equatable {
+struct PeerField: Identifiable, Equatable {
+    static func addresses(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     let id = UUID()
     var uri: String
 }
 
 private struct PeerFields: View {
+    @EnvironmentObject private var store: AppStore
     @Binding var value: String
     @State private var fields: [PeerField] = []
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach($fields) { $field in
                 HStack(spacing: 8) {
-                    TextField("节点", text: $field.uri, prompt: Text("tcp://host:11010"))
+                    TextField("节点", text: $field.uri, prompt: Text("tcp://host:11010"), axis: .vertical)
                         .labelsHidden().fontDesign(.monospaced)
+                    Button { store.copy(field.uri) } label: { Image(systemName: "doc.on.doc") }
+                        .disabled(field.uri.isEmpty).help("复制节点").accessibilityLabel("复制节点")
+                    Button {
+                        guard let text = NSPasteboard.general.string(forType: .string),
+                              !PeerField.addresses(text).isEmpty else { NSSound.beep(); return }
+                        field.uri = text
+                    } label: { Image(systemName: "doc.on.clipboard") }
+                    .help("粘贴并替换此节点，支持每行一个地址").accessibilityLabel("粘贴节点")
                     Button { fields.removeAll { $0.id == field.id } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary).help("移除节点")
                 }
+                .buttonStyle(.borderless)
             }
             Button("添加节点", systemImage: "plus") { fields.append(PeerField(uri: "")) }.buttonStyle(.borderless)
         }
         .onAppear { reload() }
         .onChange(of: fields) { _, _ in
+            // Keep the edited row's identity so keyboard focus survives a multiline paste.
+            for index in fields.indices.reversed() where fields[index].uri.contains(where: \.isNewline) {
+                let lines = PeerField.addresses(fields[index].uri)
+                fields[index].uri = lines.first ?? ""
+                fields.insert(contentsOf: lines.dropFirst().map { PeerField(uri: $0) }, at: index + 1)
+            }
             let uris = fields.map(\.uri).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             value = uris.joined(separator: "\n")
         }

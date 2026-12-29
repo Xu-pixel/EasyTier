@@ -16,6 +16,10 @@ struct EasyTierApp: App {
                 .accessibilityLabel("EasyTier")
                 .task {
                     delegate.store = store
+                    if CommandLine.arguments.contains("--settings"), !delegate.didShowSettings {
+                        delegate.didShowSettings = true
+                        ConfigWindowController.shared.show(store: store)
+                    }
                     store.updateActivity(true)
                     store.setDeviceWindowVisible(true)
                     store.startPolling()
@@ -82,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var store: AppStore? {
         didSet { store?.startPolling() }
     }
+    var didShowSettings = false
     private var terminationPending = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {

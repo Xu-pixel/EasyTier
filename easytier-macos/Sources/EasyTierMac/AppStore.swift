@@ -104,13 +104,14 @@ final class AppStore: ObservableObject {
         return ownedCore ? "正在连接" : "未连接"
     }
     var status: String { demo ? "演示模式" : working ? "正在处理" : connected ? "服务已连接" : "服务未连接" }
-    var supportDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("EasyTierMac")
-    }
+    let supportDirectory: URL
 
     init(defaults: UserDefaults = .standard,
+         supportDirectory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("EasyTierMac"),
          requestStatus: @escaping () async throws -> ServiceState = { try await ServiceInstaller.client().request("status") },
          requestPeers: @escaping (NetworkProfile) async throws -> [Peer] = { try await CLIClient.peers(profile: $0) }) {
+        self.supportDirectory = supportDirectory
         self.defaults = defaults
         self.requestStatus = requestStatus
         self.requestPeers = requestPeers
@@ -214,7 +215,15 @@ final class AppStore: ObservableObject {
     }
 
     func save(_ profile: NetworkProfile, secret: String) throws {
-        guard !ownedCore && !working && !connected && !quitting else { throw ClientError.message("请先停止当前网络再修改配置。") }
+        guard !working && !quitting else { throw ClientError.message("请等待网络操作完成。") }
+        let running = ownedCore || connected
+        if running {
+            var allowed = self.profile
+            allowed.peers = profile.peers
+            guard profile == allowed, secret == (try readSecret()) else {
+                throw ClientError.message("网络运行时只能修改引导节点。")
+            }
+        }
         var updated = library
         try updated.update(profile)
         let data = try JSONEncoder().encode(updated)
@@ -223,7 +232,7 @@ final class AppStore: ObservableObject {
         generation += 1
         library = updated
         editingDirty = false
-        resetConnectionView()
+        if !running { resetConnectionView() }
     }
 
     func readSecret() throws -> String {
