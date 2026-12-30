@@ -1,30 +1,15 @@
 import SwiftUI
 import AppKit
-import EasyTierKit
+import Combine
 
 @main
-struct EasyTierApp: App {
-    @StateObject private var store = AppStore()
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuContent().environmentObject(store).disabled(store.quitting)
-        } label: {
-            Image(nsImage: store.connected && !store.demo && !store.stopping ? AppIcon.menuBarConnected : AppIcon.menuBarDisconnected)
-                .renderingMode(.template)
-                .accessibilityLabel("EasyTier")
-                .task {
-                    delegate.store = store
-                    if CommandLine.arguments.contains("--settings"), !delegate.didShowSettings {
-                        delegate.didShowSettings = true
-                        ConfigWindowController.shared.show(store: store)
-                    }
-                    store.updateActivity(true)
-                    store.setDeviceWindowVisible(true)
-                    store.startPolling()
-                }
-        }
+@MainActor
+enum EasyTierApp {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
@@ -83,10 +68,11 @@ final class ConfigWindowController: NSObject, NSWindowDelegate {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var store: AppStore? {
-        didSet { store?.startPolling() }
-    }
-    var didShowSettings = false
+    private let store = AppStore()
+    private let panel = NSPopover()
+    private lazy var statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var statusObservation: AnyCancellable?
+    private let statusIcon = StatusIconTransition()
     private var terminationPending = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -96,40 +82,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                           name: NSWorkspace.didWakeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(powerStateChanged),
                                                name: .NSProcessInfoPowerStateDidChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(menuDidBeginTracking(_:)),
-                                               name: NSMenu.didBeginTrackingNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(menuDidEndTracking(_:)),
-                                               name: NSMenu.didEndTrackingNotification, object: nil)
         installMainMenuIfNeeded()
         NSApp.setActivationPolicy(.accessory)
         NSApp.applicationIconImage = AppIcon.application
-        store?.updateActivity(true)
-        store?.setDeviceWindowVisible(true)
-        store?.startPolling()
-    }
-
-    func applicationDidBecomeActive(_ notification: Notification) { store?.updateActivity(true) }
-    func applicationDidResignActive(_ notification: Notification) {}
-    @objc private func willSleep() { store?.setSystemSleeping(true) }
-    @objc private func didWake() { store?.setSystemSleeping(false) }
-    @objc private func powerStateChanged() { store?.updatePolling() }
-
-    @objc private func menuDidBeginTracking(_ notification: Notification) {
-        guard let store, store.page == .connection else { return }
-        if store.peers.isEmpty && store.ownedCore {
-            Task { await store.refresh() }
-        } else {
-            // Freeze background peer mutations while NSHostingMenu is open so
-            // AppKit never diffs ForEach NSMenuItems mid-tracking.
-            store.setDeviceWindowVisible(false)
+        installStatusItem()
+        store.startPolling()
+        if CommandLine.arguments.contains("--settings") {
+            ConfigWindowController.shared.show(store: store)
         }
     }
 
-    @objc private func menuDidEndTracking(_ notification: Notification) {
-        guard let store, store.page == .connection else { return }
-        store.setDeviceWindowVisible(true)
-        Task { await store.refresh() }
+    private func installStatusItem() {
+        guard let button = statusItem.button else { return }
+        button.target = self
+        button.action = #selector(statusClick(_:))
+        button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        button.setAccessibilityLabel("EasyTier")
+        panel.behavior = .transient
+        panel.animates = false
+        let host = NSHostingController(rootView: MenuPanel().environmentObject(store))
+        panel.contentViewController = host
+        panel.contentSize = host.view.fittingSize
+        updateIcon()
+        statusObservation = store.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.updateIcon() }
     }
+
+    private func updateIcon() {
+        guard let button = statusItem.button else { return }
+        statusIcon.update(button, active: store.networkEnabled && !store.working)
+        button.setAccessibilityValue(store.connectionLabel)
+    }
+
+    @objc private func statusClick(_ button: NSStatusBarButton) {
+        guard !store.quitting else { return }
+        if let event = NSApp.currentEvent, Self.isStatusToggle(event) {
+            store.toggleNetwork(!store.networkEnabled)
+        } else if panel.isShown {
+            panel.performClose(nil)
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    static func isStatusToggle(_ event: NSEvent) -> Bool {
+        event.window?.level == .statusBar &&
+            (event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)))
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { store.updateActivity(true) }
+    func applicationDidResignActive(_ notification: Notification) { store.updateActivity(false) }
+    @objc private func willSleep() { store.setSystemSleeping(true) }
+    @objc private func didWake() { store.setSystemSleeping(false) }
+    @objc private func powerStateChanged() { store.updatePolling() }
 
     private func installMainMenuIfNeeded() {
         let mainMenu = NSMenu()
@@ -163,10 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store else { return .terminateNow }
         guard !terminationPending else { return .terminateLater }
         terminationPending = true
-        Task {
+        Task { [store] in
             do {
                 try await store.disconnectForQuit()
                 sender.reply(toApplicationShouldTerminate: true)
@@ -186,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @MainActor
-private enum AppIcon {
+enum AppIcon {
     static let application: NSImage = {
         guard let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
               let image = NSImage(contentsOf: url) else {
@@ -194,214 +200,77 @@ private enum AppIcon {
         }
         return image
     }()
-    static let menuBarConnected = menuBar(opacity: 1)
-    static let menuBarDisconnected = menuBar(opacity: 0.35)
 
-    private static func menuBar(opacity: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            let context = NSGraphicsContext.current!.cgContext
-            NSColor.black.withAlphaComponent(opacity).setStroke()
-            let ring = NSBezierPath(ovalIn: NSRect(x: 3, y: 3, width: 12, height: 12))
-            ring.lineWidth = 1.5
-            ring.stroke()
-            for point in [NSPoint(x: 9, y: 15), NSPoint(x: 3.5, y: 5.5), NSPoint(x: 14.5, y: 5.5)] {
-                let node = NSRect(x: point.x - 2.1, y: point.y - 2.1, width: 4.2, height: 4.2)
-                // Clear the ring underneath each node; the gaps stay transparent.
-                context.setBlendMode(.clear)
-                NSBezierPath(ovalIn: node.insetBy(dx: -0.5, dy: -0.5)).fill()
-                context.setBlendMode(.normal)
-                NSColor.black.withAlphaComponent(opacity).setFill()
-                NSBezierPath(ovalIn: node).fill()
-            }
+    static let menuBarActive = symbol(named: "EasyTier-Status")
+    static let menuBarInactive = menuBarImage(activation: 0)
+    static let settingsSymbol = grayTinted(symbol(named: "EasyTier-C-Thin"), opacity: 1)
+
+    private static func symbol(named name: String) -> NSImage {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "svg"),
+              let image = NSImage(contentsOf: url) else {
+            return NSImage(systemSymbolName: "network", accessibilityDescription: "EasyTier") ?? NSImage()
+        }
+        image.size = NSSize(width: 20, height: 20)
+        image.isTemplate = false
+        return image
+    }
+
+    static func menuBarImage(activation: CGFloat) -> NSImage {
+        grayTinted(menuBarActive, opacity: 1 - activation)
+    }
+
+    private static func grayTinted(_ symbol: NSImage, opacity: CGFloat) -> NSImage {
+        NSImage(size: symbol.size, flipped: false) { bounds in
+            // Tint a single drawing so the fine outer stroke keeps its alpha throughout the fade.
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            symbol.draw(in: bounds)
+            NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: opacity).setFill()
+            bounds.fill(using: .sourceAtop)
+            context.endTransparencyLayer()
             return true
         }
-        image.isTemplate = true
-        return image
     }
 }
 
-struct MenuContent: View {
-    @EnvironmentObject var store: AppStore
+/// Animate the button image itself so the system's menu bar replicas see each frame.
+@MainActor
+final class StatusIconTransition {
+    private var target: Bool?
+    private var frame = 0
+    private var animation: Task<Void, Never>?
 
-    var body: some View {
-        let rowWidth = peerRowTargetWidth
-        Text(justifiedMenuText(left: "EasyTier · \(store.profile.name)", right: store.connectionLabel, targetWidth: rowWidth))
-        if let error = store.error {
-            Text("错误：\(error)")
+    private static let frames: [NSImage] = {
+        let off = AppIcon.menuBarInactive
+        let on = AppIcon.menuBarActive
+        let steps = 16
+        let intermediate = (1..<steps).map { index in
+            let t = CGFloat(index) / CGFloat(steps)
+            return AppIcon.menuBarImage(activation: t * t * (3 - 2 * t))
         }
-        if let local = store.localPeer, !local.ipv4.isEmpty, local.ipv4 != "-" {
-            Button {
-                store.copy(local.ipv4)
-            } label: {
-                Text(justifiedMenuText(left: "复制本机 IP", right: local.ipv4, targetWidth: rowWidth, highlightRight: true))
+        return [off] + intermediate + [on]
+    }()
+
+    func update(_ button: NSStatusBarButton, active: Bool) {
+        guard target != active else { return }
+        animation?.cancel()
+        let end = active ? Self.frames.count - 1 : 0
+        let initial = target == nil
+        target = active
+        if initial || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            frame = end
+            button.image = Self.frames[end]
+            return
+        }
+
+        // Reverse from the visible frame if the user toggles again mid-fade.
+        animation = Task { [weak self, weak button] in
+            guard let self, let button else { return }
+            while !Task.isCancelled && frame != end {
+                frame += frame < end ? 1 : -1
+                button.image = Self.frames[frame]
+                if frame != end { try? await Task.sleep(for: .milliseconds(16)) }
             }
         }
-        Divider()
-        if store.library.networks.count > 1 {
-            Picker("当前网络", selection: Binding(
-                get: { store.selectedNetworkID },
-                set: { store.selectNetwork($0) }
-            )) {
-                ForEach(store.library.networks) { network in
-                    Text(network.profile.name).tag(network.id)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            .disabled(store.ownedCore || store.working || store.editingDirty)
-            Divider()
-        }
-        if store.networkEnabled {
-            Button("停止网络") { store.toggleNetwork(false) }
-                .disabled(store.working)
-        } else {
-            Button("开启网络") { store.toggleNetwork(true) }
-                .disabled(store.working || store.editingDirty)
-        }
-        Button("编辑配置…") {
-            ConfigWindowController.shared.show(store: store)
-        }
-        if store.networkEnabled {
-            Divider()
-            Button("刷新设备") { Task { await store.refresh() } }
-                .disabled(store.demo || store.refreshing)
-            if visiblePeers.isEmpty {
-                Text(store.ownedCore ? "正在获取在线设备…" : "暂无在线设备")
-            } else {
-                ForEach(visiblePeers) { peer in
-                    Button {
-                        store.copy(peer.ipv4)
-                    } label: {
-                        Text(peerMenuAttributedTitle(for: peer, targetWidth: rowWidth))
-                    }
-                    .disabled(peer.ipv4.isEmpty || peer.ipv4 == "-")
-                }
-            }
-        }
-        Divider()
-        Button("查看核心日志") { store.openCoreLog() }
-        Button("退出 EasyTier") { NSApp.terminate(nil) }
-    }
-
-    private var visiblePeers: [Peer] {
-        var byKey: [String: Peer] = [:]
-        var order: [String] = []
-        for peer in store.peers {
-            let ip = (peer.ipv4.isEmpty || peer.ipv4 == "-") ? "" : peer.ipv4
-            let key = ip.isEmpty ? "id:\(peer.id)" : "ip:\(ip)"
-            if let existing = byKey[key] {
-                if shouldPrefer(peer, over: existing) {
-                    byKey[key] = peer
-                }
-            } else {
-                order.append(key)
-                byKey[key] = peer
-            }
-        }
-        return order.compactMap { byKey[$0] }
-    }
-
-    private func shouldPrefer(_ candidate: Peer, over existing: Peer) -> Bool {
-        if candidate.isLocal != existing.isLocal { return candidate.isLocal }
-        if candidate.isDirect != existing.isDirect { return candidate.isDirect }
-        let candidateConnecting = isPeerConnecting(candidate)
-        let existingConnecting = isPeerConnecting(existing)
-        if candidateConnecting != existingConnecting { return !candidateConnecting }
-        let cLat = Double(candidate.latMS) ?? .greatestFiniteMagnitude
-        let eLat = Double(existing.latMS) ?? .greatestFiniteMagnitude
-        return cLat < eLat
-    }
-
-    private var peerRowTargetWidth: CGFloat {
-        let leftFont = NSFont.menuFont(ofSize: 0)
-        var maxLeft: CGFloat = 120
-        var maxRight: CGFloat = 120
-        for peer in visiblePeers {
-            let leftStr = peerLeftString(for: peer)
-            let lw = (leftStr as NSString).size(withAttributes: [.font: leftFont]).width
-            let rw = peerRightAttributedString(for: peer).size().width
-            maxLeft = max(maxLeft, lw)
-            maxRight = max(maxRight, rw)
-        }
-        return ceil(max(300, maxLeft + 28 + maxRight))
-    }
-
-    private func isPeerConnecting(_ peer: Peer) -> Bool {
-        if peer.isLocal {
-            return !store.profile.noTun && store.profile.dhcp && (peer.ipv4.isEmpty || peer.ipv4 == "-")
-        }
-        guard let value = Double(peer.latMS), value.isFinite, value > 0 else { return true }
-        if !peer.isDirect && value >= 500 && value.truncatingRemainder(dividingBy: 500) == 0 {
-            return true
-        }
-        return false
-    }
-
-    private func peerLeftString(for peer: Peer) -> String {
-        let dot = (!peer.isLocal && !peer.isDirect) ? "○" : "●"
-        let trimmed = peer.name.count > 24 ? String(peer.name.prefix(23)) + "…" : peer.name
-        return "\(dot)  \(trimmed)"
-    }
-
-    private func peerRightAttributedString(for peer: Peer) -> NSAttributedString {
-        let baseSize = NSFont.menuFont(ofSize: 0).pointSize
-        let ipFont = NSFont.monospacedDigitSystemFont(ofSize: baseSize, weight: .regular)
-        let tagFont = NSFont.monospacedDigitSystemFont(ofSize: baseSize - 1, weight: .regular)
-        let ip = (peer.ipv4.isEmpty || peer.ipv4 == "-") ? "" : peer.ipv4
-        let connecting = isPeerConnecting(peer)
-        let tag: String
-        if peer.isLocal {
-            tag = connecting ? "正在获取 IP…" : "本机"
-        } else if connecting {
-            tag = "连接中…"
-        } else {
-            tag = "\(peer.isDirect ? "直连" : "中继") \(peer.latencyLabel)"
-        }
-
-        let right = NSMutableAttributedString()
-        if !ip.isEmpty {
-            right.append(NSAttributedString(string: ip + "  ", attributes: [.font: ipFont]))
-        }
-        right.append(NSAttributedString(string: tag, attributes: [
-            .font: tagFont,
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]))
-        return right
-    }
-
-    private func peerMenuAttributedTitle(for peer: Peer, targetWidth: CGFloat) -> AttributedString {
-        let leftFont = NSFont.menuFont(ofSize: 0)
-        let leftStr = peerLeftString(for: peer)
-        let leftAttr = NSMutableAttributedString(string: leftStr, attributes: [.font: leftFont])
-        let dotRange = (leftStr as NSString).rangeOfComposedCharacterSequence(at: 0)
-        let dotColor = isPeerConnecting(peer) ? NSColor.systemOrange : NSColor.systemGreen
-        leftAttr.addAttribute(.foregroundColor, value: dotColor, range: dotRange)
-
-        let rightAttr = peerRightAttributedString(for: peer)
-        let full = NSMutableAttributedString(attributedString: leftAttr)
-        full.append(rightAttr)
-        let gap = max(16, targetWidth - full.size().width)
-        let lastRange = (leftStr as NSString).rangeOfComposedCharacterSequence(at: (leftStr as NSString).length - 1)
-        leftAttr.addAttribute(.kern, value: gap, range: lastRange)
-        leftAttr.append(rightAttr)
-        return (try? AttributedString(leftAttr, including: \.appKit)) ?? AttributedString(leftStr)
-    }
-
-    private func justifiedMenuText(left: String, right: String, targetWidth: CGFloat, highlightRight: Bool = false) -> AttributedString {
-        let leftFont = NSFont.menuFont(ofSize: 0)
-        let rightFont = NSFont.monospacedDigitSystemFont(ofSize: leftFont.pointSize, weight: .regular)
-        let leftAttr = NSMutableAttributedString(string: left, attributes: [.font: leftFont])
-        var rightAttrs: [NSAttributedString.Key: Any] = [.font: rightFont]
-        if !highlightRight {
-            rightAttrs[.foregroundColor] = NSColor.secondaryLabelColor
-        }
-        let rightAttr = NSAttributedString(string: right, attributes: rightAttrs)
-        let full = NSMutableAttributedString(attributedString: leftAttr)
-        full.append(rightAttr)
-        let gap = max(16, targetWidth - full.size().width)
-        let lastRange = (left as NSString).rangeOfComposedCharacterSequence(at: (left as NSString).length - 1)
-        leftAttr.addAttribute(.kern, value: gap, range: lastRange)
-        leftAttr.append(rightAttr)
-        return (try? AttributedString(leftAttr, including: \.appKit)) ?? AttributedString("\(left) · \(right)")
     }
 }

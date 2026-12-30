@@ -23,6 +23,8 @@ ln -s /Applications "$STAGING/payload/Applications"
 hdiutil create -quiet -volname "EasyTier build $APP_BUILD" -fs HFS+ -srcfolder "$STAGING/payload" \
     -format UDRW "$STAGING/editable.dmg"
 hdiutil attach -quiet -nobrowse -mountpoint "$MOUNT_POINT" "$STAGING/editable.dmg"
+cp "$APP_SOURCE/Contents/Resources/AppIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
+xcrun SetFile -a C "$MOUNT_POINT"
 # Store Finder's icon layout in the image. App signatures remain untouched.
 if [[ -n "${EASYTIER_DMG_LAYOUT:-}" ]]; then
     cp "$EASYTIER_DMG_LAYOUT" "$MOUNT_POINT/.DS_Store"

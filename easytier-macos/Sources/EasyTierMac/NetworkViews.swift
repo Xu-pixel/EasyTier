@@ -10,7 +10,12 @@ struct ConfigWindowView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text("网络配置").font(.title2.weight(.semibold))
+                HStack(spacing: 6) {
+                    Image(nsImage: AppIcon.settingsSymbol)
+                        .renderingMode(.original)
+                        .accessibilityHidden(true)
+                    Text("网络配置").font(.title2.weight(.semibold))
+                }
                 Picker("当前网络", selection: Binding(
                     get: { store.selectedNetworkID },
                     set: { store.selectNetwork($0) }
@@ -44,6 +49,7 @@ struct ConfigWindowView: View {
                 Button("完成") { onClose() }
                     .keyboardShortcut(.cancelAction)
             }
+            .panelButtonStyle()
             .padding(.horizontal, 24)
             .padding(.vertical, 18)
             Divider()
