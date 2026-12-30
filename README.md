@@ -1,74 +1,63 @@
 # EasyTier Native for macOS
 
-[简体中文](README_CN.md) | English
+[简体中文](README_CN.md) · English
 
-A minimal, native **SwiftUI macOS client for EasyTier 2.7.0**, with a clean layout and native macOS controls.
+Connect to an EasyTier network, check which devices are online and copy their IP addresses from the Mac menu bar. This unofficial [EasyTier](https://github.com/EasyTier/EasyTier) fork pairs a native SwiftUI and AppKit client with the EasyTier 2.7.0 core.
 
-This repository is an **unofficial fork of [EasyTier](https://github.com/EasyTier/EasyTier)**, focused on the macOS desktop experience. It adds a SwiftUI app and a small privileged Rust helper that reuses EasyTier's existing instance manager. The networking implementation remains based on upstream EasyTier; this app does not embed the original web GUI.
+**[Download Build 28 for Apple Silicon](https://github.com/Xu-pixel/EasyTier/releases/tag/macos-native-gui-v2.7.0-build28)** · [Build and configuration guide](easytier-macos/README.md) · [Upstream documentation](https://easytier.cn/en/)
 
-**[Download the macOS release](https://github.com/Xu-pixel/EasyTier/releases/latest)** · [Client documentation](easytier-macos/README.md) · [Upstream documentation](https://easytier.cn/en/)
-
-## Screenshots
-
-### Networks and devices
-
-![Native three-column window with networks, devices and connection latency](easytier-macos/docs/screenshots/main-window.png)
-
-### Compact window and menu bar
+**macOS 14 or later · arm64**<br>
+Build 28 uses an ad hoc signature and has no Apple notarization ticket. macOS may block the first launch. The app includes the core, CLI and background helper.
 
 <p>
-  <img src="easytier-macos/docs/screenshots/compact-window.png" width="380" alt="Compact connection window">
-  <img src="easytier-macos/docs/screenshots/menu-bar.png" width="260" alt="Monochrome menu bar icon and native menu">
+  <img src="easytier-macos/docs/screenshots/panel-light.png" width="320" alt="Light menu bar panel showing the local IP, network switch and online devices">
+  <img src="easytier-macos/docs/screenshots/panel-dark.png" width="320" alt="Dark menu bar panel with high-contrast IP addresses">
 </p>
 
-Screenshots were supplied from actual use; network names have been obscured in the supplied images.
+*Light and dark appearances with sample devices. The interface is in Simplified Chinese.*
 
-## What this fork adds
+## Install and connect
 
-- Native network list, device search, details and settings, with light and dark appearances.
-- A compact window, menu bar controls and a Dock icon while a window is open. Closing the last window leaves the app in the menu bar.
-- Device latency, subtle IP addresses and placeholders for missing information. Filled green dots indicate direct connections; hollow green dots indicate relay connections.
-- A transparent monochrome menu bar mark that becomes lighter while disconnected.
-- Real connection control through the upstream instance manager. Quitting waits for the network and TUN interface to stop; closing a window keeps the app available in the menu bar.
-- One privileged launchd helper per user. Administrator authorization is needed for installation or helper updates, rather than every connection toggle.
+1. If you are upgrading, choose **退出** in the old app. This disconnects its network.
+2. Open `EasyTier-2.7.0-build28-arm64.dmg` and drag **EasyTier** to **Applications**. You can also extract the ZIP and move `EasyTier.app` there.
+3. Launch EasyTier and click the double ring in the menu bar. Open the gear, enter the network name, secret and bootstrap peers, then choose **保存** (Save) and **完成** (Done). The name and secret must match the other nodes.
+4. Turn on the switch. macOS asks for administrator approval when it installs or updates the background helper.
 
-## Install
+## Menu bar controls
 
-This release supports **Apple Silicon (arm64), macOS 14 or newer**. It was built and locally tested on macOS 15.7.9. Intel and universal packages are not included.
+<img src="easytier-macos/docs/screenshots/status-active.png" width="20" alt="Blue ring"> **Enabled** &nbsp;&nbsp; <img src="easytier-macos/docs/screenshots/status-inactive.png" width="20" alt="Gray ring"> **Disabled**
 
-1. Download `EasyTier-2.7.0-arm64-notarized.zip` from this repository's Releases page.
-2. Extract it and move `EasyTier.app` to Applications.
-3. Open the app, add a network, and save its name, secret and initial peers. Use the same name and secret as your other EasyTier nodes.
-4. Enable the network and authorize installation of the privileged helper when macOS asks.
+| Action | Result |
+| --- | --- |
+| Click the icon | Open the fixed-size panel. The device list scrolls independently. |
+| Right-click or Control-click the icon | Start or stop the selected network without opening the panel. |
+| Click the local IP or a device row | Copy the IPv4 address. A dash indicates that no address is available. |
+| Hover over a device | See the full name, connection type and latency. A solid green dot means direct, a hollow green dot means relayed, and orange means connecting. |
+| Click the gear | Edit the network or add one with **+**. You can paste one bootstrap address per line while connected. Changes apply on the next start. |
 
-The app bundles the core, CLI and helper. No separate Rust, Homebrew or EasyTier installation is needed to run it. The release is **Developer ID signed and notarized by Apple**, with a stapled notarization ticket. `SHA256SUMS.txt` and `BUILD-INFO.txt` accompany the archive.
+To switch saved networks, disconnect first and click the network name. Closing the panel or settings keeps the connection running. **退出** or **⌘Q** disconnects before quitting. If disconnection fails, the app stays open and shows the error.
 
-Network secrets are stored in local TOML files with mode `0600`, under `~/Library/Application Support/EasyTierMac/`; they are not stored in Keychain. See the [client documentation](easytier-macos/README.md) for service paths and storage details.
+## Network defaults and storage
 
-## Connection behavior
+The default configuration binds to physical interfaces, limits automatic routes to the overlay network and leaves exit-node use, traffic forwarding for other devices and Magic DNS off. Stop any other client connected to the same network before switching to this one.
 
-The default configuration limits automatic routes to the overlay network, disables exit-node use and data relaying, and leaves Magic DNS off. Physical-interface binding is enabled. Clash coexistence was checked with one local configuration; routing and DNS choices in other configurations can still affect connectivity. Stop another EasyTier client before using this one for the same network.
+The app stores each network secret in a local TOML file under `~/Library/Application Support/EasyTierMac/networks/` with permissions `0600`. Exported configurations include the secret. See the [client guide](easytier-macos/README.md) for storage paths, logs and helper behavior.
 
-Closing a window keeps the app and connection running. **Quit EasyTier / ⌘Q disconnects the network before exiting.** The launchd helper then stays idle without an active network instance.
+## Build from source
 
-## Source and maintenance
-
-The branch `macos-native-gui/v2.7.0` is based on upstream tag **`v2.7.0`**, commit `8b7f1f0196edb5b580829ed5f135050fb5853478`.
-
-The native client lives in [`easytier-macos/`](easytier-macos/). Changes in the Rust project consist of the new [`easytier-native-service`](easytier/src/bin/easytier-native-service.rs) binary, its Cargo target, two small accessors for the actual TUN interface name, and a macOS-only interface lookup optimization that avoids repeated interface-index scans while binding sockets. The helper calls the existing `NativeInstanceManager` for start and stop.
-
-Upstream upgrades require reviewing the Rust management interfaces, CLI JSON and configuration schema, then rebuilding and testing the app and helper together. The app compares the bundled and installed helper's SHA-256 when starting a network; a changed helper is installed after active networks have stopped and macOS authorization has been granted. Arbitrary upstream binary replacement is not supported.
-
-To build from source, use the Rust toolchain pinned by this repository, `protoc`, and Swift 6 with a macOS SDK:
+Use Xcode 26 or later with the macOS 26 SDK or newer, the [pinned Rust toolchain](rust-toolchain.toml) and `protoc`. The deployment target is macOS 14. Liquid Glass controls are available on macOS 26 and later.
 
 ```sh
 cd easytier-macos
 ./scripts/build-app.sh
-EASYTIER_TEST_BIN_DIR="$PWD/../target/release" swift test
+./scripts/build-dmg.sh
+EASYTIER_TEST_BIN_DIR="$PWD/dist/EasyTier.app/Contents/Helpers" swift test
 ```
 
-The script builds all three Rust binaries and packages the app and ZIP in `easytier-macos/dist/`. The app includes `CoreVersion.txt` and `SourceRevision.txt` in `Contents/Resources/` for provenance. Automated integration tests use local nodes without TUN; system-route and cross-device behavior also need manual verification after an upstream upgrade.
+The scripts write the app, ZIP and DMG to `easytier-macos/dist/`. The integration tests use local nodes without TUN. System routing and cross-device connectivity require separate checks.
 
-## Credits and license
+## Upstream and license
 
-Thanks to the [EasyTier contributors](https://github.com/EasyTier/EasyTier) for the networking core. This fork is not an official EasyTier release. The repository retains the [upstream license](LICENSE), and the application bundle includes a copy.
+The [native client](easytier-macos/) is based on [upstream v2.7.0](https://github.com/EasyTier/EasyTier/tree/v2.7.0). The [Rust helper](easytier/src/bin/easytier-native-service.rs) uses the upstream `NativeInstanceManager` to start and stop networks. The fork also exposes TUN interface names and optimizes macOS interface lookup.
+
+Thanks to the [EasyTier contributors](https://github.com/EasyTier/EasyTier). The [upstream license](LICENSE) applies and is included in the app bundle.
